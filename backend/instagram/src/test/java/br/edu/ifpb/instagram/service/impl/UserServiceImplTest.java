@@ -1,72 +1,99 @@
 package br.edu.ifpb.instagram.service.impl;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
-
-import java.util.Optional;
-
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-
+import br.edu.ifpb.instagram.exception.FieldAlreadyExistsException;
 import br.edu.ifpb.instagram.model.dto.UserDto;
 import br.edu.ifpb.instagram.model.entity.UserEntity;
 import br.edu.ifpb.instagram.repository.UserRepository;
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.Mockito;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
-@SpringBootTest
-public class UserServiceImplTest {
+import java.util.Optional;
 
-    @MockitoBean
-    UserRepository userRepository; // Repositório simulado
+// Estou usando o MockitoExtension para não precisar subir o Spring todo
+@ExtendWith(MockitoExtension.class)
+class UserServiceImplTest {
 
-    @Autowired
-    UserServiceImpl userService; // Classe sob teste
+    // Mockando o repositório porque não quero ir no banco de dados agora
+    @Mock
+    private UserRepository userRepository;
+
+    // Mockando o encoder de senha
+    @Mock
+    private PasswordEncoder passwordEncoder;
+
+    // Injetando os mocks dentro do meu Service (que é quem eu quero testar)
+    @InjectMocks
+    private UserServiceImpl userService;
 
     @Test
-    void testFindById_ReturnsUserDto() {
-        // Configurar o comportamento do mock
-        Long userId = 1L;
+    void testeCriarUsuarioComSucesso() {
+        System.out.println("Iniciando teste: criarUsuarioComSucesso");
 
-        UserEntity mockUserEntity = new UserEntity();
-        mockUserEntity.setId(userId);
-        mockUserEntity.setFullName("Paulo Pereira");
-        mockUserEntity.setEmail("paulo@ppereira.dev");
+        // 1. PREPARAÇÃO (Cenário)
+        // Criando um DTO simulando o que vem do frontend
+        UserDto dtoParaSalvar = new UserDto(null, "João da Silva", "joaosilva", "joao@gmail.com", "senha123", null);
 
-        when(userRepository.findById(userId)).thenReturn(Optional.of(mockUserEntity));
+        // Configurando o comportamento dos Mocks (ensinando o mock a responder)
+        Mockito.when(userRepository.existsByEmail("joao@gmail.com")).thenReturn(false);
+        Mockito.when(userRepository.existsByUsername("joaosilva")).thenReturn(false);
+        Mockito.when(passwordEncoder.encode("senha123")).thenReturn("senhaCriptografada");
 
-        // Executar o método a ser testado
-        UserDto userDto = userService.findById(userId);
+        // Simulando o objeto que o banco devolveria salvo
+        UserEntity usuarioSalvo = new UserEntity();
+        usuarioSalvo.setId(10L); // Banco gerou o ID 10
+        usuarioSalvo.setEmail("joao@gmail.com");
+        usuarioSalvo.setUsername("joaosilva");
 
-        // Verificar o resultado
-        assertNotNull(userDto);
-        assertEquals(mockUserEntity.getId(), userDto.id());
-        assertEquals(mockUserEntity.getFullName(), userDto.fullName());
-        assertEquals(mockUserEntity.getEmail(), userDto.email());
+        // Quando o save for chamado com qualquer UserEntity, retorna o usuarioSalvo
+        Mockito.when(userRepository.save(Mockito.any(UserEntity.class))).thenReturn(usuarioSalvo);
 
-        // Verificar a interação com o mock
-        verify(userRepository, times(1)).findById(userId);
+        // 2. AÇÃO (Executando o método)
+        UserDto resultado = userService.createUser(dtoParaSalvar);
+
+        // 3. VERIFICAÇÃO (Conferindo se deu certo)
+        Assertions.assertNotNull(resultado); // Não pode ser nulo
+        Assertions.assertEquals("joao@gmail.com", resultado.email()); // Email tem que bater
+        Assertions.assertEquals(10L, resultado.id()); // ID tem que ser o retornado pelo banco
+
+        System.out.println("Teste finalizado com sucesso!");
     }
 
     @Test
-    void testFindById_ThrowsExceptionWhenUserNotFound() {
-        // Configurar o comportamento do mock
-        Long userId = 999L;
+    void testeErroAoCriarUsuarioComEmailRepetido() {
+        // Cenário: O email já existe no banco
+        UserDto dto = new UserDto(null, "Teste", "teste", "jaexiste@email.com", "123", null);
 
-        when(userRepository.findById(userId)).thenReturn(Optional.empty());
+        // Avisando o mock para retornar TRUE quando perguntar se o email existe
+        Mockito.when(userRepository.existsByEmail("jaexiste@email.com")).thenReturn(true);
 
-        // Executar e verificar a exceção
-        RuntimeException exception = assertThrows(RuntimeException.class, () -> {
-            userService.findById(userId);
+        // Verificando se ele lança a exceção certa
+        Assertions.assertThrows(FieldAlreadyExistsException.class, () -> {
+            userService.createUser(dto);
         });
 
-        assertEquals("User not found", exception.getMessage());
+        System.out.println("Exceção lançada corretamente para email duplicado.");
+    }
 
-        // Verificar a interação com o mock
-        verify(userRepository, times(1)).findById(userId);
+    @Test
+    void testeBuscarUsuarioPorId() {
+        // Criando um usuário fictício
+        UserEntity user = new UserEntity();
+        user.setId(1L);
+        user.setFullName("Teste ID");
+
+        // Configurando o mock do findById
+        Mockito.when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+
+        // Executando
+        UserDto resultado = userService.findById(1L);
+
+        // Verificando
+        Assertions.assertEquals("Teste ID", resultado.fullName());
     }
 }
